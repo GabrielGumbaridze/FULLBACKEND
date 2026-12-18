@@ -60,6 +60,8 @@ function check(name, cond, extra) {
 		// The rest of the API is unchanged
 		const health = await fetch(`${base}/health`);
 		check("/health still answers", health.status !== 404, health.status);
+		const cors = await fetch(`${base}/health`, { headers: { Origin: "https://rotorlab.example.com" } });
+		check("CORS origin trims a trailing slash from CLIENT_URL", cors.headers.get("access-control-allow-origin") === "https://rotorlab.example.com");
 	} finally {
 		server.close();
 	}
