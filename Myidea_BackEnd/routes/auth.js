@@ -2,6 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { verifyLegacyPassword } = require("../utils/passwords");
 const { requireAuth } = require("../middleware/auth");
 
 const router = express.Router();
@@ -40,11 +41,17 @@ router.post("/login", async (req, res) => {
 		return res.status(400).json({ message: "email and password are required" });
 	}
 
-	const user = await User.findOne({ email: String(email).toLowerCase().trim() });
-	// Same message for "no such email" and "wrong password", so nobody can test which emails exist
-	const ok = user && (await bcrypt.compare(String(password), user.passwordHash));
+	const user = await User.findOne({ email: String(email).toLowerCase().trim() }).select("+password");
+	// Older Site Back-End accounts use scrypt in `password`; new FullBack accounts use bcrypt in `passwordHash`.
+	const ok = user && (user.passwordHash
+		? await bcrypt.compare(String(password), user.passwordHash)
+		: await verifyLegacyPassword(String(password), user.password));
 	if (!ok) return res.status(401).json({ message: "Invalid email or password" });
 	if (user.isBlocked) return res.status(403).json({ message: "This account is blocked" });
+	if (!user.passwordHash && user.password) {
+		const passwordHash = await bcrypt.hash(String(password), 10);
+		await User.updateOne({ _id: user._id }, { $set: { passwordHash } });
+	}
 
 	res.json({
 		accessToken: makeAccessToken(user),
